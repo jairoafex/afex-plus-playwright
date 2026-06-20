@@ -22,13 +22,21 @@ Reutilización tiene prioridad absoluta.
 
 ## CATÁLOGO DE TESTS
 
-| Spec                          | País       | Agente   | Método       | Moneda   | Grep                  |
-|-------------------------------|------------|----------|--------------|----------|-----------------------|
-| `peru.spec.ts`                | Perú       | BCP      | Efectivo     | USD env  | `"BCP"`               |
-| `peru.spec.ts`                | Perú       | Yape     | Wallet       | PEN rec  | `"Yape"`              |
-| `terrapay-europe.spec.ts`     | [12 SEPA]  | Terrapay | Depósito     | USD env  | `"[País].*enviar"`    |
-| `terrapay-europe.spec.ts`     | [12 SEPA]  | Terrapay | Depósito     | EUR rec  | `"[País].*recibir"`   |
-| `sepa-eur-validation.spec.ts` | [10 SEPA]  | Terrapay | Cotización   | EUR rec  | `"[País].*EUR"`       |
+| Spec                          | País       | Agente   | Método       | Moneda   | Grep                           |
+|-------------------------------|------------|----------|--------------|----------|--------------------------------|
+| `peru.spec.ts`                | Perú       | BCP      | Efectivo     | USD env  | `"BCP"`                        |
+| `peru.spec.ts`                | Perú       | Yape     | Wallet       | PEN rec  | `"Yape"`                       |
+| `terrapay-europe.spec.ts`     | [12 SEPA]  | Terrapay | Depósito     | USD env  | `"[País].*enviar"`             |
+| `terrapay-europe.spec.ts`     | [12 SEPA]  | Terrapay | Depósito     | EUR rec  | `"[País].*recibir"`            |
+| `sepa-eur-validation.spec.ts` | [10 SEPA]  | Terrapay | Cotización   | EUR rec  | `"[País].*EUR"`                |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Depósito     | USD env  | `"Depósito.*enviar"`           |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Depósito     | USD env  | `"Depósito.*sin tarifa"`       |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Depósito     | USD rec  | `"Depósito.*recibir"`          |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Depósito     | USD env  | `"Depósito.*promocode"`        |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Wallet       | USD env  | `"Wallet.*enviar.*tarifa"`     |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Wallet       | USD env  | `"Wallet.*sin tarifa"`         |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Wallet       | USD rec  | `"Wallet.*recibir"`            |
+| `venezuela.spec.ts`           | Venezuela  | Cbpay    | Wallet       | USD env  | `"Wallet.*promocode"`          |
 
 Países `terrapay-europe`: España · Alemania · Bélgica · Rumania · Chipre · Finlandia · Hungría · Holanda · Irlanda · Francia · Estonia · Bulgaria
 Países `sepa-eur-validation`: Dinamarca · Eslovenia · Eslovaquia · Letonia · Lituania · Estonia · Portugal · Grecia · Italia · Malta
@@ -40,23 +48,35 @@ Países `sepa-eur-validation`: Dinamarca · Eslovenia · Eslovaquia · Letonia �
 
 ## MODO EJECUCIÓN
 
+> **REGLA ESTRICTA DE EJECUCIÓN:**
+> - **UN test a la vez** — siempre `--workers=1`. Nunca lanzar dos comandos `playwright test` en paralelo.
+> - **Allure DESPUÉS de los tests** — generar el reporte solo una vez que todos los tests hayan terminado. Nunca en paralelo con la ejecución.
+> - **Paralelo SOLO si el usuario lo pide explícitamente** (ej: "ejecuta en paralelo", "usa swarm").
+> - Si se ejecutan varios tests (ej: Depósito y luego Wallet), correr primero uno, esperar resultado, luego el otro.
+
 ```bash
-# Plantilla con grep
-npx playwright test --grep "<patrón>" --project=chromium --reporter=line 2>&1
+# Plantilla con grep — SIEMPRE --workers=1 y --project=chromium
+npx playwright test --grep "<patrón>" --project=chromium --workers=1 --reporter=line 2>&1
 
 # Plantilla con env vars (monto y/o país)
-TEST_AMOUNT=<n> TEST_COUNTRY=<País> npm run test:quick -- <spec>
+TEST_AMOUNT=<n> TEST_COUNTRY=<País> npx playwright test <spec> --project=chromium --workers=1 --reporter=line 2>&1
+
+# Secuencia correcta cuando se piden varios tests:
+# 1. Correr test A → esperar resultado
+# 2. Correr test B → esperar resultado
+# 3. Generar reporte Allure
+# 4. Notificar Slack
 ```
 
 | Script              | Uso                                                |
 |---------------------|----------------------------------------------------|
 | `test:quick`        | Chromium, line reporter, sin Allure/Slack          |
-| `test:notify`       | Chromium + Allure + Slack                          |
+| `test:notify`       | Chromium + Allure + Slack (secuencial con &&)      |
 | `test:full`         | 3 browsers + Allure + Slack                        |
 | `test:sepa-eur`     | 3 países SEPA-EUR simultáneos + Slack              |
 | `report:serve`      | Sirve `allure-report/` en `:4040`                  |
 
-> `allure-results/` se limpia automáticamente. Workers locales: ½ CPU; usar `--workers=2` para E2E pesados.
+> `allure-results/` se limpia automáticamente. Workers locales: 1 por defecto; usar `--workers=2` solo cuando el usuario lo solicite explícitamente.
 
 ---
 
@@ -427,6 +447,8 @@ Tras el reporte: preguntar si aplicar correcciones. Primero ❌, luego ⚠️.
 5. **Timeouts solo desde `TEST_TIMEOUTS`**
 6. **Assertion `/ZB\d\w+/` obligatoria** en todo flujo completo
 7. **`getRetryAmount` obligatorio** cuando hay `TEST_AMOUNT`
+8. **Un test a la vez** — nunca lanzar tests en paralelo salvo petición explícita del usuario; siempre `--workers=1`
+9. **Allure después, no durante** — el reporte se genera solo cuando todos los tests han terminado; nunca en paralelo con la ejecución de tests
 
 ---
 

@@ -21,6 +21,7 @@ export class BeneficiaryPage {
   private readonly inputBenficiaryId: Locator;
   private readonly inputBeneficiaryPhone: Locator;
   private readonly inputYapePhone: Locator;
+  private readonly inputWalletPhone: Locator;
   private readonly inputAccountNumber: Locator;
   private readonly dropdownAccountType: Locator;
   private readonly dropdownBeneficiaryType: Locator;
@@ -45,7 +46,8 @@ export class BeneficiaryPage {
     this.dropdownIdentificationType = page.getByRole("combobox", {name: "* Tipo de identificación"});
     this.inputBenficiaryId = page.getByRole("textbox", {name: "* Número de identificación"});
     this.inputBeneficiaryPhone = page.locator("//input[contains(@id,'form_item_recipientPhone')]");
-    this.inputYapePhone = page.getByLabel("Teléfono asociado a Yape");  
+    this.inputYapePhone = page.getByLabel("Teléfono asociado a Yape");
+    this.inputWalletPhone = page.getByLabel("Teléfono asociado a la cuenta");
     this.inputAccountNumber = page.locator("//input[contains(@id,'form_item_receiverAccountNumber')]");
     this.dropdownAccountType = page.locator("//input[@id='form_item_accountType' or @id='form_item_receiverAccountType']");
     this.inputPurpose= page.getByRole('textbox', { name: '* Propósito de la transacción' })
@@ -93,6 +95,11 @@ export class BeneficiaryPage {
   async typeYapePhone(phone: string): Promise<void> {
     await this.inputYapePhone.waitFor({ state: 'attached', timeout: TEST_TIMEOUTS.ELEMENT_ATTACHED });
     await this.inputYapePhone.fill(phone);
+  }
+
+  async typeWalletPhone(phone: string): Promise<void> {
+    await this.inputWalletPhone.waitFor({ state: 'attached', timeout: TEST_TIMEOUTS.ELEMENT_ATTACHED });
+    await this.inputWalletPhone.fill(phone);
   }
 
   async typeAccountType(accountType: AccountType): Promise<void> {

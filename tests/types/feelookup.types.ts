@@ -13,6 +13,7 @@ export type Currency =
   | 'CAD'
   | 'EUR'
   | 'GBP'
-  | 'CLP';
+  | 'CLP'
+  | 'VEF';
 
 export type CurrencySelect = 'USD' | 'CLP';

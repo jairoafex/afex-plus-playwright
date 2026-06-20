@@ -33,6 +33,7 @@ export class FeelookupPage {
   private readonly tableAgents: Locator;
   private readonly tableAgentsRows:Locator;
   private readonly btnNext:Locator;
+  private readonly checkIncludeFee: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -46,6 +47,7 @@ export class FeelookupPage {
     this.methodPaymentPickup = page.locator("label").filter({ hasText: "Efectivo" });
     this.amountToSend = page.getByText("Monto a enviar");
     this.amounttoReceive = page.getByText("Monto a recibir");
+    this.checkIncludeFee = page.getByRole('checkbox', { name: "Incluir tarifa  " });
     this.inputAmountToSend = page.locator("//input[contains(@id,'form_item_amount')]");
     this.inputAmountToReceive = page.locator("//input[contains(@id,'form_item_receiveAmount')]");
     this.inputPromocode = page.getByRole('textbox', { name: 'Promocode' })
@@ -143,9 +145,11 @@ export class FeelookupPage {
       EUR: [120, 200],
       GBP: [250, 400],
       CLP: [12000, 30000],
+      VEF: [5000, 15000],
     };
     const [min, max] = currencyRanges[currency];
-    const amount = String(Math.floor(Math.random() * (max - min + 1)) + min);
+    const envAmount = process.env.TEST_AMOUNT;
+    const amount = envAmount ?? String(Math.floor(Math.random() * (max - min + 1)) + min);
     if (currency === "USD" || currency === "CLP") {
       await this.typeAmountToSend(amount);
     } else {
@@ -183,6 +187,9 @@ export class FeelookupPage {
   }
   async clickOnSearchQuotations() {
     await this.btnSearchQuotations.click();
+  }
+  async clickOnIncludeFee(){
+    await this.checkIncludeFee.click();
   }
   async checkAgentQuotes() {
     try {

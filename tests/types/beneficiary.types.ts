@@ -18,10 +18,33 @@ export type DepositCurrency = "MONEDA LOCAL";
 
 export type BeneficiaryType = "PERSONA" | "EMPRESA";
 
-/** Forma genérica de un beneficiario peruano usada en fixtures. */
-export interface PeruBeneficiary {
+/** Beneficiario para envíos a Perú vía BCP — Retiro en efectivo. */
+export interface PeruBcpCashBeneficiary {
   name: string;
   surname: string;
-  phone?: string;
-  purpose?: string;
+}
+
+/** Beneficiario para envíos a Perú vía YAPE — Depósito a billetera. */
+export interface PeruYapeDepositBeneficiary {
+  name: string;
+  surname: string;
+  phone: string;
+  purpose: string;
+}
+
+/** Beneficiario para envíos a Venezuela vía Cbpay — Depósito bancario. */
+export interface VenezuelaCbpayDepositBeneficiary {
+  name: string;
+  surname: string;
+  identificationNumber: string;
+  accountNumber: string;
+}
+
+/** Beneficiario para envíos a Venezuela vía Cbpay — Wallet (pago móvil). */
+export interface VenezuelaCbpayWalletBeneficiary {
+  name: string;
+  surname: string;
+  identificationNumber: string;
+  phone: string;
+  bankName: string;
 }

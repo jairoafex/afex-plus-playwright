@@ -109,14 +109,26 @@ export class AfexModalHelper {
     }
   }
 
+  async dismissErrorWithCancelIfVisible(timeout = 5_000): Promise<void> {
+    try {
+      await this.modaldefaultError.waitFor({ state: 'visible', timeout });
+      await this.modalBtnDismiss.click();
+      await this.modaldefaultError.waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.MODAL_OPERATION });
+    } catch {
+      // No apareció error
+    }
+  }
+
   async dismissDteErrorIfVisible(timeout = 5_000): Promise<void> {
     try {
       await this.modaldefaultError.waitFor({ state: 'visible', timeout });
       await this.modalBtnConfirm.click();
+      await this.modaldefaultError.waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.MODAL_OPERATION });
       // Si aparece de nuevo, cerrar y continuar
       try {
         await this.modaldefaultError.waitFor({ state: 'visible', timeout: 3_000 });
         await this.modalBtnConfirm.click();
+        await this.modaldefaultError.waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.MODAL_OPERATION });
       } catch {
         // No volvió a aparecer
       }

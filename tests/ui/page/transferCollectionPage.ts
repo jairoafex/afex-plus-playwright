@@ -14,11 +14,13 @@ export class TransferCollectionPage {
     private readonly radioBtnSellTransfer:Locator;
     private readonly btnCollectTransfer:Locator;
     private readonly h3transferSuccess:Locator
+    private readonly btnRetryCollection:Locator
 
     constructor(page:Page){
         this.page=page;
         this.afexModal= new AfexModalHelper(page);
         this.btnRecaudarGiro = page.getByRole('button', { name: 'Recaudar Giro' });
+        this.btnRetryCollection = page.getByRole('button', { name: 'Reintentar' });
         this.cashCollectOption= page.locator("//span[contains(text(),'Efectivo')]");
         this.wireTransferCollectOption= page.locator("//span[contains(text(),'Transferencia bancaria')]");
         this.tbkCollectionOption= page.locator("//span[contains(text(),'Transbank')]");
@@ -34,6 +36,17 @@ async clickOnRecaudarGiro(): Promise<void> {
 
 async clickOnCashCollectOption(): Promise<void> {
     await this.afexModal.expectModalMainNotVisible();
+    await this.afexModal.waitForSpinnerToDisappear().catch(() => {});
+    // Si aparece error "Error obteniendo formas de recaudación", reintentar una vez
+    try {
+        await this.btnRetryCollection.waitFor({ state: 'visible', timeout: 5_000 });
+        await this.btnRetryCollection.click();
+        await this.afexModal.waitForSpinnerToDisappear().catch(() => {});
+    } catch {
+        // No apareció el error de recaudación, continuar normal
+    }
+    // Esperar que el ant-modal-wrap (que puede interceptar clicks) desaparezca
+    await this.page.locator('.ant-modal-wrap').waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.MODAL_OPERATION }).catch(() => {});
     await this.cashCollectOption.waitFor({state:'visible', timeout: TEST_TIMEOUTS.ELEMENT_VISIBLE});
     await this.cashCollectOption.click();
 }
