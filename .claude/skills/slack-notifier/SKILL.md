@@ -1,8 +1,11 @@
+---
+name: slack-notifier
+description: Notificaciones de Slack con el reporte Allure en red local. Cargar solo al implementar, modificar o depurar esa integración.
+---
+
 # Slack Notifier — AFEX Playwright
 
 > Documentación de la integración de notificaciones Slack con reporte Allure en red local.
-> Leer este archivo solo cuando necesites implementar, modificar o solucionar la integración.
-> No es necesario cargarlo en conversaciones de testing cotidianas.
 
 ---
 
@@ -33,15 +36,20 @@ npm run test:full
 
 # Solo servir el reporte Allure en red local (sin correr tests)
 npm run report:serve
+
+# Solo generar el reporte Allure y notificar con lo último que haya en allure-results/ (test-results/results.json)
+npm run notify
 ```
+
+Allure es **opcional**: Playwright solo escribe `allure-results/` con `ALLURE=1` (los scripts `test:notify`, `test:full` y `test:sepa-eur` ya lo ponen). Sin esa variable los tests no generan Allure; el reporte principal es el HTML nativo (`npm run report:html`). Estos scripts notifican **aunque haya fallos** y terminan con el código de salida de los tests. El CLI de Allure (`npx allure`) no está declarado en `package.json`: `npx` lo descarga al usarlo.
 
 ---
 
 ## Flujo completo al ejecutar test:notify
 
 ```
-1. Playwright corre los tests → genera test-results/results.json
-2. Allure genera el reporte   → genera allure-report/
+1. Playwright corre los tests (ALLURE=1) → genera test-results/results.json y allure-results/
+2. Allure genera el reporte   → genera allure-report/ (el paso 3 corre aunque falle algún test o este paso)
 3. notify-slack.ts            → lee results.json
                               → detecta IP local (ej: 192.168.1.45)
                               → construye reportUrl: http://192.168.1.45:4040

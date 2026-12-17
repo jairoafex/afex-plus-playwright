@@ -15,10 +15,12 @@ jobs:
         node-version: lts/*
     - name: Install dependencies
       run: npm ci
+    - name: Typecheck and lint
+      run: npm run typecheck && npm run lint
     - name: Install Playwright Browsers
-      run: npx playwright install --with-deps
-    - name: Run Playwright tests
-      run: npx playwright test
+      run: npx playwright install --with-deps chromium
+    - name: Run Playwright tests (sin los @giro: crean giros reales en staging)
+      run: npx playwright test --project=chromium --project=api --grep-invert @giro
     - uses: actions/upload-artifact@v4
       if: ${{ !cancelled() }}
       with:
