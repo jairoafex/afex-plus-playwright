@@ -8,6 +8,16 @@ node_modules/
 /playwright/.auth/
 .env
 
+# Configuración local de Claude Code (permisos de cada usuario)
+.claude/settings.local.json
+
 # Allure
 /allure-results/
 /allure-report/
+
+# Evidencia de ejecuciones (contiene datos de prueba)
+/evidence/
+
+# Espacio de trabajo local de cada tarea (task.md, evidencia, reportes): no se versiona
+/tasks/*
+!/tasks/.gitkeep

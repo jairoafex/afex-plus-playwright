@@ -1,25 +1,11 @@
-import { expect, test } from "@playwright/test";
-import { FeelookupPage } from "../page/feelookupPage";
-import { BeneficiaryPage } from "../page/beneficiaryPage";
-import { AfexModalHelper } from "../../../utils/helpers/afexModal.helper";
-import { CLIENT_NAME } from "../../data/peru.data";
+import { expect, test } from "../../fixtures";
+import { CLIENT_NAME } from "../../data/common.data";
 
 const PERU_EXPECTED_AGENTS = ["Banco De Credito Bcp", "Interbank", "Afex Pay"];
 
 test.describe("Test del cotizador", () => {
-  let feelookupPage: FeelookupPage;
-  let beneficiaryPage: BeneficiaryPage;
-  let afexModal: AfexModalHelper;
 
-  test.beforeEach(async ({ page }) => {
-    feelookupPage = new FeelookupPage(page);
-    beneficiaryPage = new BeneficiaryPage(page);
-    afexModal = new AfexModalHelper(page);
-    await page.goto(`${process.env.BASE_URL}`);
-    await feelookupPage.expectFeelookupFormVisible();
-  });
-
-  test("Validar cotizaciones a Perú cotizando en USD", async () => {
+  test("Validar cotizaciones a Perú cotizando en USD", { tag: ["@quote", "@peru"] }, async ({ feelookupPage }) => {
     await feelookupPage.typeCountry("Perú");
     await feelookupPage.selectMethodPayment("Todos");
     await feelookupPage.typeCity("Lima");
@@ -29,7 +15,7 @@ test.describe("Test del cotizador", () => {
     await feelookupPage.hasAgentQuote(PERU_EXPECTED_AGENTS);
   });
 
-  test("Validar flujo de envio con error en el cotizador", async ({ page }) => {
+  test("Validar flujo de envio con error en el cotizador", { tag: ["@error-path", "@peru"] }, async ({ page, feelookupPage, beneficiaryPage, afexModal }) => {
     await feelookupPage.typeCountry("Perú");
     await feelookupPage.selectMethodPayment("Depósito");
     await feelookupPage.clickOnAmountType("Enviar");

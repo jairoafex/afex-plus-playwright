@@ -4,6 +4,8 @@ export type IdentificationType =
   | "PASAPORTE"
   | "RUT"
   | "DNI"
+  | "DOCUMENTO NACIONAL DE IDENTIDAD (DNI)"
+  | "REGISTRO UNICO DE CONSTRIBUYENTE"
   | "RUC";
 
 export type AccountType = "CUENTA AHORRO" | "CUENTA CORRIENTE";
@@ -30,6 +32,29 @@ export interface PeruYapeDepositBeneficiary {
   surname: string;
   phone: string;
   purpose: string;
+}
+
+/** Beneficiario para envíos a Perú vía Afex Pay — Depósito a cuenta (CCI). El banco no se autocompleta: se elige por el prefijo del CCI. */
+export interface PeruAfexPayDepositBeneficiary {
+  name: string;
+  surname: string;
+  identificationType: IdentificationType;
+  identificationNumber: string;
+  /** Código de cuenta interbancario (20 dígitos). */
+  cci: string;
+  /** Texto del banco tal como aparece en el selector (p. ej. «CMAC CUSCO»). */
+  bankName: string;
+}
+
+/** Beneficiario para envíos a Perú vía Afex Pay — Wallet (billetera Yape o Plin). */
+export interface PeruAfexPayWalletBeneficiary {
+  name: string;
+  surname: string;
+  identificationType: IdentificationType;
+  identificationNumber: string;
+  wallet: "YAPE" | "PLIN";
+  /** Teléfono asociado a la billetera, con prefijo 51. */
+  phone: string;
 }
 
 /** Beneficiario para envíos a Venezuela vía Cbpay — Depósito bancario. */

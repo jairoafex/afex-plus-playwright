@@ -1,23 +1,13 @@
-import { test } from "@playwright/test";
-import { FeelookupPage } from "../page/feelookupPage";
+import { test } from "../../fixtures";
 import { SEPA_EUR_VALIDATION_COUNTRIES } from "../../data/sepa-eur-validation.data";
+import { env } from "../../../utils/config/env";
+import { slug } from "../../data/flow-taxonomy";
 
-const TEST_COUNTRY = process.env.TEST_COUNTRY;
-
-test.describe("SEPA — Validación EUR en Monto a Recibir", () => {
-  let feelookupPage: FeelookupPage;
-
-  test.beforeEach(async ({ page }) => {
-    feelookupPage = new FeelookupPage(page);
-    await page.goto(`${process.env.BASE_URL}`);
-    await feelookupPage.expectFeelookupFormVisible();
-  });
-
-  for (const { countryName } of SEPA_EUR_VALIDATION_COUNTRIES.filter(
-    (c) => !TEST_COUNTRY || c.countryName === TEST_COUNTRY
-  )) {
-    test.describe(countryName, () => {
-      test("Validar que el selector Monto a Recibir permite seleccionar EUR", async () => {
+// Solo cotiza (no crea giros): seguro de ejecutar en cualquier momento.
+test.describe("SEPA — Validación EUR en Monto a Recibir", { tag: ["@quote", "@sepa", "@europa"] }, () => {
+  for (const { countryName } of SEPA_EUR_VALIDATION_COUNTRIES.filter((c) => !env.testCountry || c.countryName === env.testCountry)) {
+    test.describe(countryName, { tag: `@${slug(countryName)}` }, () => {
+      test("Validar que el selector Monto a Recibir permite seleccionar EUR", async ({ feelookupPage }) => {
         test.setTimeout(60_000);
 
         await feelookupPage.typeCountry(countryName);

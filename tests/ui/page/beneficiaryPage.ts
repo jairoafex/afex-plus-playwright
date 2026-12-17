@@ -25,6 +25,7 @@ export class BeneficiaryPage {
   private readonly inputAccountNumber: Locator;
   private readonly dropdownAccountType: Locator;
   private readonly dropdownBeneficiaryType: Locator;
+  private readonly dropdownWallet: Locator;
   private readonly inputBankName: Locator;
   private readonly inputBankNameText: Locator;
   private readonly inputAddress: Locator;
@@ -59,6 +60,7 @@ export class BeneficiaryPage {
     this.dropdownPurposeSelect = page.locator("//input[@id='form_item_purpose']/ancestor::div[contains(@class,'ant-select')][1]");
     this.btnContinue = page.locator("(//span[contains(.,'Continuar')])[1]");
     this.summaryTransferContainer = page.locator(".summary-container");
+    this.dropdownWallet = page.locator("//input[@id='form_item_providerCode']/ancestor::div[contains(@class,'ant-select')][1]");
     this.dropdownBeneficiaryType = page.locator("//input[@id='form_item_receiverType']/ancestor::div[contains(@class,'ant-select')][1]");
   }
   async checkBeneficiaryForm(): Promise<void> {
@@ -102,10 +104,23 @@ export class BeneficiaryPage {
     await this.inputWalletPhone.fill(phone);
   }
 
+  /** Selector «Billetera» del formulario de Afex Pay Wallet (YAPE / PLIN). */
+  async selectWallet(wallet: "YAPE" | "PLIN"): Promise<void> {
+    await this.dropdownWallet.waitFor({ state: 'attached', timeout: TEST_TIMEOUTS.ELEMENT_ATTACHED });
+    await this.dropdownWallet.click();
+    await this.antSelect.selectByText(wallet);
+    await this.page.locator('.ant-select-dropdown:visible').waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
+  }
+
   async typeAccountType(accountType: AccountType): Promise<void> {
     await this.dropdownAccountType.waitFor({ state: 'attached', timeout: TEST_TIMEOUTS.ELEMENT_ATTACHED });
     await this.dropdownAccountType.click();
     await this.antSelect.selectByText(accountType);
+  }
+
+  /** «Ciudad del beneficiario» (obligatoria en Terrapay): texto libre. */
+  async typeBeneficiaryCity(city: string): Promise<void> {
+    await this.fillById("receiverCity", city);
   }
 
   async typeAccountNumber(accountNumber: string): Promise<void> {
@@ -119,12 +134,26 @@ export class BeneficiaryPage {
     await this.inputBankNameText.fill(bank);
   }
 
+  /** «Banco»: según el país es un selector (`receiverBankCode`: España, Alemania) o un texto libre (`bankName`: Estonia, Rumania, Chipre, Finlandia, Hungría). */
+  async typeBankAuto(bank: string): Promise<void> {
+    const field = this.page.locator("#form_item_receiverBankCode, #form_item_bankName").first();
+    await field.waitFor({ state: "attached", timeout: TEST_TIMEOUTS.ELEMENT_VISIBLE });
+    if ((await field.getAttribute("id")) === "form_item_receiverBankCode") await this.typeBankName(bank);
+    else await this.typeBankNameFreeText(bank);
+  }
+
   async typeBankName(bank: string): Promise<void> {
-    await this.inputBankName.waitFor({ state: 'attached', timeout: TEST_TIMEOUTS.ELEMENT_ATTACHED });
-    await this.inputBankName.click();
-    await this.page.locator("input#form_item_receiverBankCode").fill(bank);
-    await this.antSelect.selectByPartialText(bank);
-    await this.page.locator('.ant-select-dropdown:visible').waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
+    await this.searchSelectById("receiverBankCode", bank);
+  }
+
+  /** Selector con buscador por su id (listas largas, p. ej. bancos): escribe el texto para filtrar y elige la opción por texto parcial. */
+  async searchSelectById(id: string, optionText: string): Promise<void> {
+    const select = this.page.locator(`//input[@id='form_item_${id}']/ancestor::div[contains(@class,'ant-select')][1]`);
+    await select.waitFor({ state: "attached", timeout: TEST_TIMEOUTS.ELEMENT_ATTACHED });
+    await select.click();
+    await this.page.locator(`input#form_item_${id}`).fill(optionText);
+    await this.antSelect.selectByPartialText(optionText);
+    await this.page.locator(".ant-select-dropdown:visible").waitFor({ state: "hidden", timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
   }
 
   async typeBeneficiaryRelation(relation: string): Promise<void> {
@@ -156,11 +185,45 @@ export class BeneficiaryPage {
     await this.page.locator('.ant-select-dropdown:visible').waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
   }
 
+  /** Escribe en un input del formulario por su id (sin el prefijo form_item_). Ej.: fillById("recipientPhone", "5191..."). */
+  async fillById(id: string, value: string): Promise<void> {
+    const input = this.page.locator(`#form_item_${id}`);
+    await input.waitFor({ state: "visible", timeout: TEST_TIMEOUTS.ELEMENT_VISIBLE });
+    await input.fill(value);
+  }
+
+  /** Marca una casilla del formulario por su id (declaraciones, por ejemplo `fraudConsent` de MoneyGram). */
+  async checkById(id: string): Promise<void> {
+    const box = this.page.locator(`#form_item_${id}`);
+    await box.waitFor({ state: "attached", timeout: TEST_TIMEOUTS.ELEMENT_VISIBLE });
+    await box.check();
+  }
+
+  /** Elige una opción (por texto parcial) de un selector del formulario por su id. */
+  async selectById(id: string, optionText: string): Promise<void> {
+    const select = this.page.locator(`//input[@id='form_item_${id}']/ancestor::div[contains(@class,'ant-select')][1]`);
+    await select.waitFor({ state: "attached", timeout: TEST_TIMEOUTS.ELEMENT_ATTACHED });
+    await select.click();
+    await this.antSelect.selectByPartialText(optionText);
+    await this.page.locator(".ant-select-dropdown:visible").waitFor({ state: "hidden", timeout: TEST_TIMEOUTS.NORMAL_OPERATION }).catch(() => {});
+  }
+
   async clickOnContinue(): Promise<void> {
     await this.btnContinue.click();
   }
 
   async expectSummaryTransferVisible(): Promise<void> {
     await expect(this.summaryTransferContainer).toBeVisible();
+  }
+
+  /**
+   * Resumen de la transacción: verifica que se vea, cancela el aviso de giro duplicado si aparece y continúa.
+   * `onSummary` permite tomar evidencia con el resumen en pantalla.
+   */
+  async continueFromSummary(onSummary?: () => Promise<void>): Promise<void> {
+    await this.expectSummaryTransferVisible();
+    await onSummary?.();
+    await this.afexmodalHelper.dismissErrorWithCancelIfVisible();
+    await this.clickOnContinue();
   }
 }

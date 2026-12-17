@@ -1,4 +1,4 @@
-import { Page, Locator, expect } from '@playwright/test';
+import { Page, Locator } from '@playwright/test';
 import { TEST_TIMEOUTS } from '../constants/timeouts';
 
 export class AfexModalHelper {
@@ -7,14 +7,11 @@ export class AfexModalHelper {
   private readonly closeButton: Locator;
   private readonly modalMain:Locator;
   private readonly modalWithSuggestions:Locator;
-  private readonly summaryModal:Locator;
   private readonly modalBtnConfirm:Locator
   private readonly modalBtnDismiss:Locator
-  private readonly modalDefaultLoading:Locator;
   private readonly modaldefaultError:Locator;
-  private readonly detailsError:Locator;
-  private readonly detailsErrorContent:Locator;
   private readonly antSpinSpinning:Locator;
+  private readonly unexpectedErrorModal:Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -22,14 +19,11 @@ export class AfexModalHelper {
     this.closeButton = this.modal.locator('button.close');
     this.modalMain= this.page.locator('.afex-modal__main')
     this.modalWithSuggestions= page.locator("//div[contains(@class,'afex-modal-with-suggestions')]")
-    this.summaryModal= page.locator("//div[contains(@class,'summary-modal')]")
     this.modalBtnConfirm= page.getByTestId('afex-modal-button-confirm')
     this.modalBtnDismiss= page.getByTestId('afex-modal-button-dismiss')
-    this.modalDefaultLoading= page.locator("//div[contains(@class,'default-loading')]")
     this.modaldefaultError =page.locator("//div[contains(@class,'error-modal')]")
-    this.detailsError= page.locator("//details[contains(@class,'error-details')]")
-    this.detailsErrorContent= page.locator("//div[contains(@class,'error-details-content')]")
     this.antSpinSpinning= this.page.locator(".ant-spin-spinning")
+    this.unexpectedErrorModal = page.locator("#afex-modal, .ant-modal, .error-modal").filter({ hasText: /Ocurri[oó] un error/ }).first();
   }
 
   async isVisible(): Promise<boolean> {
@@ -42,9 +36,6 @@ export class AfexModalHelper {
     }
   }
 
-  async expectVisible(): Promise<void> {
-    await this.modal.waitFor({ state: 'visible', timeout: TEST_TIMEOUTS.MODAL_OPERATION });
-  }
   async expectModalWithSuggestionsNotVisible(): Promise<void> {
     await this.modalWithSuggestions.waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.LOADING_SPINNER });
   }
@@ -55,14 +46,8 @@ export class AfexModalHelper {
       console.warn('Modal tardó más de lo esperado en desaparecer');
     }
   }
-    async summaryModalIsVisible(): Promise<boolean> {
-    return this.summaryModal.isVisible().catch(() => false);
-  }
   async clickConfirmButton(): Promise<void> {
     await this.modalBtnConfirm.click();
-  }
-    async expectModalDefaultNotVisible(): Promise<void> {
-    await this.modalDefaultLoading.waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.LOADING_SPINNER });
   }
 
   async expectModalErrorVisible(): Promise<boolean> {
@@ -74,32 +59,6 @@ export class AfexModalHelper {
     }
   }
 
-  async clickOnBtnConfirmInErrorModal(): Promise<void> {
-    if(await this.expectModalErrorVisible()){
-      await this.modalBtnConfirm.click();
-    }
-    else{
-      throw new Error ("Error modal is not visible")
-    }
-  }
-
-  async clickOnBtnDismissInErrorModal(): Promise<void> {
-    if(await this.expectModalErrorVisible()){
-      await this.modalBtnDismiss.click();
-    }
-    else{
-      throw new Error ("Error modal is not visible")
-    }
-  }
-  async getDetailsErrorContent(): Promise<string> {
-     if(await this.expectModalErrorVisible()){
-        await this.detailsError.click();
-        return this.detailsErrorContent.innerText();
-    }
-    else{
-      throw new Error ("Error modal is not visible")
-    }
-  }
   async waitForSpinnerToDisappear(): Promise<void> {
     try {
       await this.antSpinSpinning.waitFor({ state: 'visible', timeout: TEST_TIMEOUTS.ELEMENT_VISIBLE }).catch(() => {});
@@ -119,21 +78,47 @@ export class AfexModalHelper {
     }
   }
 
-  async dismissDteErrorIfVisible(timeout = 5_000): Promise<void> {
-    try {
-      await this.modaldefaultError.waitFor({ state: 'visible', timeout });
-      await this.modalBtnConfirm.click();
-      await this.modaldefaultError.waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.MODAL_OPERATION });
-      // Si aparece de nuevo, cerrar y continuar
+  /**
+   * Cierra con «Aceptar» los modales de error que aparezcan (hasta 3 seguidos) y devuelve
+   * el texto de cada uno, para dejarlos como observación en la evidencia.
+   */
+  async dismissErrorIfVisible(timeout = 8_000): Promise<string[]> {
+    const messages: string[] = [];
+    let wait = timeout;
+    for (let i = 0; i < 3; i++) {
       try {
-        await this.modaldefaultError.waitFor({ state: 'visible', timeout: 3_000 });
-        await this.modalBtnConfirm.click();
-        await this.modaldefaultError.waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.MODAL_OPERATION });
+        await this.modaldefaultError.first().waitFor({ state: 'visible', timeout: wait });
       } catch {
-        // No volvió a aparecer
+        break;
       }
-    } catch {
-      // No apareció error DTE
+      const text = (await this.modaldefaultError.first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+      if (text) messages.push(text);
+      await this.modalBtnConfirm.click();
+      await this.modaldefaultError.first().waitFor({ state: 'hidden', timeout: TEST_TIMEOUTS.MODAL_OPERATION }).catch(() => {});
+      wait = 3_000;
     }
+    return messages;
+  }
+
+  /** Espera el modal «Ocurrió un error» (p. ej. tras un fallo de recaudación). Rechaza si no aparece a tiempo. */
+  async waitForUnexpectedError(timeout: number): Promise<void> {
+    await this.unexpectedErrorModal.waitFor({ state: 'visible', timeout });
+  }
+
+  async readUnexpectedErrorText(): Promise<string> {
+    return (await this.unexpectedErrorModal.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * Texto del botón del modal de error de recaudación: «Reintentar» (el giro sigue en PREGIRO y el front vuelve a
+   * confirmar) o «Entendido» (el giro ya no está en PREGIRO: el front cierra la recaudación y vuelve al resumen).
+   */
+  async readUnexpectedErrorButton(): Promise<string> {
+    return (await this.modalBtnConfirm.innerText({ timeout: 3_000 }).catch(() => '')).trim();
+  }
+
+  /** Acepta (cierra) el modal de error si sigue abierto. */
+  async acceptUnexpectedError(): Promise<void> {
+    await this.modalBtnConfirm.click({ timeout: 3_000 }).catch(() => {});
   }
 }

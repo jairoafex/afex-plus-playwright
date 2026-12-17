@@ -1,11 +1,16 @@
-import { expect, Locator, Page } from "@playwright/test";
+import { expect, Locator, Page, test } from "@playwright/test";
 import { AntSelectHelpers } from "../../../utils/helpers/antSelect.helper";
 import { AfexModalHelper } from "../../../utils/helpers/afexModal.helper";
+import { seededInt } from "../../../utils/helpers/seed.helper";
+import { rowMatchesFilters } from "../../../utils/helpers/quoteRow.helper";
+import { env } from "../../../utils/config/env";
 import { TEST_TIMEOUTS } from "../../../utils/constants/timeouts";
+import { AMOUNT_RANGES } from "../../data/common.data";
 import {
   AmountType,
   MethodPayment,
   Currency,
+  CurrencySelect,
 } from "../../types/feelookup.types";
 
 export class FeelookupPage {
@@ -62,8 +67,9 @@ export class FeelookupPage {
     this.btnNext= page.getByTestId('vnavigator-next')
   }
 
+  /** Puerta de arranque: el primer render de plus-web puede tardar más de los 5 s por defecto de `expect`. */
   async expectFeelookupFormVisible() {
-    await expect(this.feelookupForm).toBeVisible();
+    await expect(this.feelookupForm).toBeVisible({ timeout: TEST_TIMEOUTS.ELEMENT_VISIBLE });
   }
 
   async typeCountry(country: string) {
@@ -132,24 +138,10 @@ export class FeelookupPage {
     await expect(this.optionReceiveCurrencyEUR).toContainText('EUR', { timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
   }
 
+  /** Monto de prueba de la moneda (rango en `AMOUNT_RANGES`), reproducible con SEED según el título del test; `TEST_AMOUNT` lo fija. */
   async typeRandomAmount(currency: Currency): Promise<void> {
-    const currencyRanges: Record<Currency, [number, number]> = {
-      USD: [20, 80],
-      COP: [250000, 350000],
-      BOB: [120, 200],
-      HTG: [3000, 4000],
-      ARP: [2600, 4000],
-      PEN: [10, 40],
-      BRL: [600, 900],
-      CAD: [15, 100],
-      EUR: [120, 200],
-      GBP: [250, 400],
-      CLP: [12000, 30000],
-      VEF: [5000, 15000],
-    };
-    const [min, max] = currencyRanges[currency];
-    const envAmount = process.env.TEST_AMOUNT;
-    const amount = envAmount ?? String(Math.floor(Math.random() * (max - min + 1)) + min);
+    const [min, max] = AMOUNT_RANGES[currency];
+    const amount = env.testAmount ?? String(seededInt(`${test.info().titlePath.join(" › ")}:monto`, min, max));
     if (currency === "USD" || currency === "CLP") {
       await this.typeAmountToSend(amount);
     } else {
@@ -176,8 +168,20 @@ export class FeelookupPage {
   }
 
   async clickOnClientFound() {
+    // El front marca al cliente como seleccionado solo cuando termina de cargar GET /clients/{id} y /client/{id}/documents:
+    // antes de eso «Siguiente» no avanza y avisa «Seleccione cliente» (sin error visible). Con el cliente empresa, que no pasa por
+    // «Cliente no presente», el test llegaba antes y se quedaba esperando el formulario del beneficiario.
+    const clientLoaded = this.page.waitForResponse((r) => /\/client\/[^/]+\/documents(\?|$)/.test(r.url()), { timeout: 20_000 }).catch(() => undefined);
     await this.textClientFound.waitFor({ state: 'visible', timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
-    await this.textClientFound.click();
+    try {
+      await this.textClientFound.click({ timeout: 5_000 });
+    } catch {
+      // La página puede desplazarse sola al cargar las cotizaciones y dejar el resultado
+      // fuera del viewport: se vuelve arriba y se hace el click directo sobre el elemento.
+      await this.page.evaluate(() => window.scrollTo(0, 0));
+      await this.textClientFound.evaluate((el) => (el as HTMLElement).click());
+    }
+    await clientLoaded;
   }
   async clickOnClientNotPresent() {
     await this.btnClientNotPresent.click();
@@ -285,6 +289,51 @@ export class FeelookupPage {
       await nextBtn.click();
       await this.tableAgentsRows.first().waitFor({ state: 'visible', timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
     }
+  }
+
+  /** Moneda del monto a enviar (USD o CLP) junto al campo «Envía». */
+  async selectSendCurrency(currency: CurrencySelect): Promise<void> {
+    const selector = this.page.locator(
+      "//input[contains(@id,'form_item_amount')]/ancestor::div[contains(@class,'ant-form-item')]//div[contains(@class,'ant-select-selector')]"
+    );
+    await selector.click();
+    await this.page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: currency }).first().click();
+  }
+
+  /** «Moneda a recaudar» (CLP o USD) que aparece al cotizar por «Monto a recibir». */
+  async selectCollectCurrency(currency: CurrencySelect): Promise<void> {
+    await this.page.locator(`input[type='radio'][value='${currency}']`).locator("xpath=ancestor::label").click();
+  }
+
+  /**
+   * Elige la fila de cotización que contiene TODOS los textos indicados (sin distinguir
+   * mayúsculas ni tildes), recorriendo las páginas de la tabla. Un texto que empieza con «!» NO debe
+   * aparecer en la fila. Devuelve el texto de la fila.
+   * Ej.: selectQuoteRow("Interbank", "Efectivo", "PEN") · selectQuoteRow("Afex Pay", "Depósito", "!Wallet").
+   */
+  async selectQuoteRow(...filters: string[]): Promise<string> {
+    await expect(this.tableAgentsRows.first()).toBeVisible({ timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
+    const firstPageButton = this.page.locator(".ant-pagination-item-1");
+    if ((await firstPageButton.count()) > 0) await firstPageButton.click().catch(() => {});
+
+    for (let guard = 0; guard < 15; guard++) {
+      const rowCount = await this.tableAgentsRows.count();
+      for (let i = 0; i < rowCount; i++) {
+        const row = this.tableAgentsRows.nth(i);
+        const rowText = (await row.innerText()).replace(/\s+/g, " ").trim();
+        if (rowMatchesFilters(rowText, filters)) {
+          await row.locator("label.ant-radio-wrapper").click();
+          await expect(row.locator("input.ant-radio-input")).toBeChecked();
+          if (await this.afexModal.isVisible()) await this.afexModal.closeIfVisible();
+          return rowText;
+        }
+      }
+      const nextBtn = this.page.locator(".ant-pagination-next button");
+      if ((await nextBtn.count()) === 0 || (await nextBtn.isDisabled())) break;
+      await nextBtn.click();
+      await this.tableAgentsRows.first().waitFor({ state: "visible", timeout: TEST_TIMEOUTS.NORMAL_OPERATION });
+    }
+    throw new Error(`Cotización no disponible para: ${filters.join(" + ")}`);
   }
 
   async clickOnBtnNext(){
