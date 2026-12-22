@@ -8,13 +8,18 @@
  *   npm run task -- init AGR-13030 "Giros a Perú"      crea la carpeta y las plantillas (no pisa lo existente)
  *   npm run task -- report AGR-13030                   reporte HTML de la última corrida de esa tarea
  *   npm run task -- report AGR-13030 --results <json>  reporte de una corrida archivada
+ *   npm run task -- flow AGR-13030 mi-flujo [--tipo giro|quote]   crea un flujo propio de la tarea (tasks/<ID>/specs/): borrador local
+ *   npm run task -- promote AGR-13030 mi-flujo [--apply]          lo pasa a la suite (tests/): sin --apply solo verifica y muestra el plan
  *
  * Ejecutar los tests de la tarea con el mecanismo habitual: `npm run tags -- <tags> --task AGR-13030`
- * (equivale a TASK=AGR-13030 con cualquier comando de Playwright). Los tests y POMs NO se copian aquí.
+ * (equivale a TASK=AGR-13030 con cualquier comando de Playwright; incluye los flujos de tasks/<ID>/specs/).
+ * Los tests y POMs de la suite NO se copian aquí: los flujos propios importan desde tests/.
  */
+import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { TASK_ID_PATTERN, paths } from "../utils/config/env";
+import { consecutivePasses, readRuns, testsOfFile, type RunEntry } from "../utils/helpers/runLog.helper";
 import type { ScenarioRecord, UiSnapshot } from "../tests/types/evidence.types";
 import { RESULTS_FILE, collectRows, readReport, rel, type ResultRow } from "./results-reader";
 
@@ -26,6 +31,9 @@ function writeIfMissing(file: string, content: string): void {
   if (!fs.existsSync(file)) fs.writeFileSync(file, content);
 }
 
+const SCENARIO_TABLE =
+  "| ID | Destino | Agente | Envío | Recaudación | Monto y moneda | Promocode | Resultado esperado | ¿Giro real? |\n|---|---|---|---|---|---|---|---|---|";
+
 /** Crea tasks/<ID>/ con sus plantillas; es idempotente y nunca pisa lo que ya existe. */
 export function initTask(id: string, title = ""): string {
   assertTaskId(id);
@@ -33,7 +41,7 @@ export function initTask(id: string, title = ""): string {
   for (const sub of ["evidence", "report"]) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   writeIfMissing(
     path.join(dir, "task.md"),
-    `# ${id}${title ? ` — ${title}` : ""}\n\n**Objetivo:**\n\n**Descripción:**\n\n**Criterios de aceptación**\n- AC1:\n\n**Alcance de pruebas** (tags o escenarios; ver \`npm run suite:find -- <términos>\`):\n`
+    `# ${id}${title ? ` — ${title}` : ""}\n\n**Objetivo:**\n\n**Descripción:**\n\n**Criterios de aceptación**\n- AC1:\n\n**Escenarios** (uno por fila; con esto se decide si es automatizable y se arma el flujo):\n${SCENARIO_TABLE}\n\n**Alcance de pruebas** (tags o escenarios; ver \`npm run suite:find -- <términos>\`):\n`
   );
   writeIfMissing(path.join(dir, "execution.md"), `# Ejecución ${id}\n\n**Tests seleccionados:**\n\n${EXECUTION_HEADER}\n`);
   writeIfMissing(
@@ -201,6 +209,174 @@ ${order.map((status) => section({ unexpected: "Fallidos", flaky: "Intermitentes"
   return out;
 }
 
+// --- Flujos propios de la tarea: borrador en tasks/<ID>/specs/ y promoción a la suite ---
+
+export type FlowKind = "giro" | "quote";
+const FLOW_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+function assertFlowName(name: string | undefined): asserts name is string {
+  if (!name || !FLOW_NAME.test(name)) throw new Error(`Nombre de flujo inválido: «${name ?? ""}». Usa minúsculas, números y «-» (ejemplo: peru-bcp-efectivo).`);
+}
+
+/** Plantillas de un flujo nuevo. Los `TODO` son lo que hay que definir: `promote` no avanza mientras quede alguno. */
+export function flowTemplates(id: string, name: string, kind: FlowKind): { spec: string; data: string } {
+  const ident = kind === "giro" ? "GIROS" : "COTIZACIONES";
+  if (kind === "quote") {
+    return {
+      data: `import type { AmountType, Currency, MethodPayment } from "../../../tests/types/feelookup.types";
+
+export interface Cotizacion {
+  name: string;
+  country: string;
+  city: string;
+  method: MethodPayment;
+  amountType: AmountType;
+  currency: Currency;
+  /** Agentes que deben aparecer en la tabla de cotizaciones. */
+  expectedAgents: string[];
+}
+
+/** Flujo «${name}» (tarea ${id}): qué se cotiza y qué agentes deben aparecer. Al promover pasa a tests/data/${name}.data.ts. */
+export const ${ident}: Cotizacion[] = [
+  { name: "TODO: cotizar <destino> en <moneda> y ver los agentes", country: "TODO", city: "TODO", method: "Todos", amountType: "Enviar", currency: "USD", expectedAgents: ["TODO agente"] },
+];
+`,
+      spec: `import { test } from "../../../tests/fixtures";
+import { ${ident} } from "./${name}.data";
+
+// Solo cotiza: no crea giros. Tags: @quote + el destino (vocabulario único en tests/data/flow-taxonomy.ts) + @${name} para ejecutarlo solo.
+test.describe("TODO País — cotizador", { tag: ["@quote", "@TODO-destino", "@${name}"] }, () => {
+  for (const c of ${ident}) {
+    test(c.name, async ({ feelookupPage }) => {
+      await feelookupPage.typeCountry(c.country);
+      await feelookupPage.selectMethodPayment(c.method);
+      await feelookupPage.typeCity(c.city);
+      await feelookupPage.clickOnAmountType(c.amountType);
+      await feelookupPage.typeRandomAmount(c.currency);
+      await feelookupPage.clickOnSearchQuotations();
+      await feelookupPage.hasAgentQuote(c.expectedAgents);
+    });
+  }
+});
+`,
+    };
+  }
+  return {
+    data: `import type { GiroScenario } from "../../../tests/types/scenario.types";
+import { base, randomAmount } from "../../../tests/data/scenario-defaults";
+
+/**
+ * Flujo «${name}» (tarea ${id}): cada escenario crea UN giro real. \`base\` aporta efectivo en CLP («Vender y Registrar Giro»),
+ * sin tarifa incluida ni promocode; el resto se define aquí (modelo: PERU_EFECTIVO en tests/data/peru.data.ts).
+ * Al promover pasa a tests/data/${name}.data.ts.
+ */
+export const ${ident}: GiroScenario[] = [
+  {
+    ...base,
+    id: "TODO-01", name: "TODO: acción + agente + condición",
+    country: "TODO", city: "TODO", method: "Efectivo", amountType: "Enviar", amount: randomAmount("TODO-01", "USD"),
+    rowFilter: ["TODO agente"], beneficiary: {},
+  },
+];
+`,
+    spec: `import { test } from "../../../tests/fixtures";
+import { giroOptions } from "../../../tests/data/scenario-defaults";
+import { ${ident} } from "./${name}.data";
+
+// Crea giros REALES en staging. Las 4 dimensiones, una de cada una (tests/data/flow-taxonomy.ts): destino, agente y envío en el
+// describe; la recaudación la agrega giroOptions según \`collectForm\`. @${name} sirve para ejecutarlo solo.
+test.describe("TODO País — TODO agente", { tag: ["@TODO-destino", "@TODO-agente", "@TODO-envio", "@giro", "@${name}"] }, () => {
+  // Un reintento crearía otro giro real
+  test.describe.configure({ retries: 0 });
+
+  for (const sc of ${ident}) {
+    test(sc.name, giroOptions(sc), async ({ scenarioFlow }) => {
+      await scenarioFlow.run(sc);
+    });
+  }
+});
+`,
+  };
+}
+
+/** Crea el borrador del flujo en tasks/<ID>/specs/ (no pisa archivos existentes) y devuelve las rutas creadas. */
+export function scaffoldFlow(id: string, name: string, kind: FlowKind): string[] {
+  assertTaskId(id);
+  assertFlowName(name);
+  const dir = path.join(initTask(id), "specs");
+  fs.mkdirSync(dir, { recursive: true });
+  const files = { [path.join(dir, `${name}.spec.ts`)]: flowTemplates(id, name, kind).spec, [path.join(dir, `${name}.data.ts`)]: flowTemplates(id, name, kind).data };
+  for (const file of Object.keys(files)) if (fs.existsSync(file)) throw new Error(`Ya existe ${rel(file)}: no se pisa.`);
+  for (const [file, content] of Object.entries(files)) fs.writeFileSync(file, content);
+  return Object.keys(files);
+}
+
+/** Ajusta los imports de un borrador (tasks/<ID>/specs/) a su destino definitivo (tests/ui/specs/ y tests/data/). */
+export function rewriteImports(source: string, name: string, role: "spec" | "data"): string {
+  const toTests = role === "spec" ? '"../../' : '"../';
+  const out = source.replace(/"\.\.\/\.\.\/\.\.\/tests\//g, toTests);
+  return role === "spec" ? out.replace(`"./${name}.data"`, `"../../data/${name}.data"`) : out;
+}
+
+export interface PromotionPlan {
+  problems: string[];
+  /** Pasadas verdes consecutivas por test, tomadas del registro de ejecuciones. */
+  passes: Record<string, number>;
+  files: { from: string; to: string }[];
+}
+
+/** Verifica un borrador sin tocar nada: sin TODO, destino libre y estabilidad demostrada en el registro (pasadas verdes consecutivas de cada test). */
+export function planPromotion(id: string, name: string, minPasses: number, runs: RunEntry[] = readRuns()): PromotionPlan {
+  assertTaskId(id);
+  assertFlowName(name);
+  const dir = path.join(paths.taskDir(id), "specs");
+  const spec = path.join(dir, `${name}.spec.ts`);
+  const data = path.join(dir, `${name}.data.ts`);
+  const files = [
+    { from: spec, to: path.join(paths.root, "tests", "ui", "specs", `${name}.spec.ts`) },
+    { from: data, to: path.join(paths.root, "tests", "data", `${name}.data.ts`) },
+  ];
+  const problems: string[] = [];
+  for (const f of files) {
+    if (!fs.existsSync(f.from)) problems.push(`Falta ${rel(f.from)} (créalo con: npm run task -- flow ${id} ${name})`);
+    else if (/TODO/.test(fs.readFileSync(f.from, "utf8"))) problems.push(`${rel(f.from)} aún tiene TODO por definir`);
+    if (fs.existsSync(f.to)) problems.push(`Ya existe ${rel(f.to)}: elige otro nombre o ajusta ese archivo a mano`);
+  }
+
+  // Estabilidad: los tests de la última ejecución registrada del spec deben llevar `minPasses` pasadas verdes seguidas
+  const file = rel(spec);
+  const lastRun = [...runs].reverse().find((r) => r.tests.some((t) => t.file === file));
+  const passes: Record<string, number> = {};
+  if (!lastRun) problems.push(`Sin ejecuciones registradas de ${file}: córrelo con npm run tags -- <tags> --task ${id}`);
+  else {
+    const current = new Set(lastRun.tests.filter((t) => t.file === file).map((t) => t.id));
+    for (const test of testsOfFile(runs, file).filter((t) => current.has(t))) {
+      passes[test] = consecutivePasses(runs, file, test);
+      if (passes[test] < minPasses) problems.push(`${test}: ${passes[test]} de ${minPasses} pasadas verdes consecutivas (npm run logs -- --task ${id})`);
+    }
+  }
+  return { problems, passes, files };
+}
+
+/** Mueve el flujo a la suite y exige `npm run check` limpio; si falla, deja todo como estaba. */
+export function applyPromotion(id: string, name: string, plan: PromotionPlan): { ok: boolean; output: string } {
+  const originals = plan.files.map((f) => fs.readFileSync(f.from, "utf8"));
+  const roles = ["spec", "data"] as const;
+  plan.files.forEach((f, i) => fs.writeFileSync(f.to, rewriteImports(originals[i], name, roles[i])));
+  plan.files.forEach((f) => fs.rmSync(f.from));
+  const check = spawnSync("npm", ["run", "check"], { cwd: paths.root, encoding: "utf8" });
+  if (check.status !== 0) {
+    plan.files.forEach((f, i) => {
+      fs.writeFileSync(f.from, originals[i]);
+      fs.rmSync(f.to, { force: true });
+    });
+    return { ok: false, output: `${check.stdout}${check.stderr}`.trim().split("\n").slice(-15).join("\n") };
+  }
+  const note = `\n## Flujo «${name}» promovido a la suite (${localStamp(new Date().toISOString())})\n- ${plan.files.map((f) => `\`${rel(f.to)}\``).join(" · ")} · pasadas verdes consecutivas: ${Object.entries(plan.passes).map(([k, v]) => `${k} ${v}`).join(", ")} · \`npm run check\` limpio.\n`;
+  fs.appendFileSync(path.join(paths.taskDir(id), "execution.md"), note);
+  return { ok: true, output: "" };
+}
+
 function main(): void {
   const [command, id, ...rest] = process.argv.slice(2);
   try {
@@ -211,8 +387,30 @@ function main(): void {
       const at = rest.indexOf("--results");
       const results = at >= 0 && rest[at + 1] ? path.resolve(rest[at + 1]) : undefined;
       console.log(`Reporte: ${rel(generateTaskReport(id ?? "", results))}`);
+    } else if (command === "flow") {
+      const kindAt = rest.indexOf("--tipo");
+      const kind = (kindAt >= 0 ? rest[kindAt + 1] : "giro") as FlowKind;
+      const name = rest.find((a, i) => !a.startsWith("--") && rest[i - 1] !== "--tipo");
+      if (kind !== "giro" && kind !== "quote") throw new Error("--tipo debe ser «giro» (crea giros reales) o «quote» (solo cotiza).");
+      const created = scaffoldFlow(id ?? "", name ?? "", kind);
+      console.log(`Borrador (${kind}) creado:\n${created.map((f) => `  ${rel(f)}`).join("\n")}\nCompleta los TODO y ejecútalo: npm run tags -- <tags> --task ${id}`);
+    } else if (command === "promote") {
+      const name = rest.find((a, i) => !a.startsWith("--") && rest[i - 1] !== "--min-pasadas");
+      const minAt = rest.indexOf("--min-pasadas");
+      const minPasses = minAt >= 0 ? Number(rest[minAt + 1]) : 2;
+      const plan = planPromotion(id ?? "", name ?? "", minPasses);
+      if (plan.problems.length) {
+        console.error(`No se puede promover «${name}» (${plan.problems.length}):\n${plan.problems.map((p) => `  - ${p}`).join("\n")}`);
+        process.exitCode = 1;
+      } else if (!rest.includes("--apply")) {
+        console.log(`Listo para promover «${name}»: ${Object.entries(plan.passes).map(([k, v]) => `${k} ${v} pasadas`).join(", ")}.\n${plan.files.map((f) => `  ${rel(f.from)} → ${rel(f.to)}`).join("\n")}\nConfirma con el usuario y repite con --apply (mueve los archivos y exige npm run check limpio).`);
+      } else {
+        const result = applyPromotion(id ?? "", name ?? "", plan);
+        console.log(result.ok ? `Promovido: ${plan.files.map((f) => rel(f.to)).join(" · ")}\nFalta: fila en .context/TAREAS.md y etiquetas revisadas con npm run suite:find -- --flujos` : `npm run check falló: no se promovió nada.\n${result.output}`);
+        if (!result.ok) process.exitCode = 1;
+      }
     } else {
-      console.error("Uso: npm run task -- init <ID> [título] · npm run task -- report <ID> [--results <json>]\nEjecutar: npm run tags -- <tags> --task <ID>");
+      console.error("Uso: npm run task -- init <ID> [título] · report <ID> [--results <json>] · flow <ID> <nombre> [--tipo giro|quote] · promote <ID> <nombre> [--apply] [--min-pasadas N]\nEjecutar: npm run tags -- <tags> --task <ID>");
       process.exitCode = 1;
     }
   } catch (error) {

@@ -5,7 +5,7 @@ description: Rol Test Healer — analiza tests fallidos, distingue defecto funci
 
 # E2E Test Healer
 
-**Entrada:** `npm run results:summary` (no abrir el reporte HTML). **Salida:** diagnóstico por test + correcciones mínimas + re-ejecución.
+**Entrada:** la salida resumida del runner o `npm run results:summary` (no abrir el reporte HTML); el historial de un test, con `npm run logs -- --task <ID>` y `-- --inestables` (resultados mixtos = candidato a **inestable**: confirmar con la evidencia antes de clasificarlo). **Salida:** diagnóstico por test + correcciones mínimas + re-ejecución.
 
 ## Clasificación (`tipo:` del resumen es solo una pista; confirmar con la evidencia)
 | Tipo | Señal | Acción |

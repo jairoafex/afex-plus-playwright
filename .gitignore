@@ -21,3 +21,6 @@ node_modules/
 # Espacio de trabajo local de cada tarea (task.md, evidencia, reportes): no se versiona
 /tasks/*
 !/tasks/.gitkeep
+
+# Registro de ejecuciones (npm run logs): local
+/logs/
