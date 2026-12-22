@@ -34,7 +34,7 @@ export default defineConfig(
   },
   {
     ...playwright.configs["flat/recommended"],
-    files: ["tests/**/*.ts"],
+    files: ["tests/**/*.ts", "tasks/*/specs/**/*.ts"],
     rules: {
       ...playwright.configs["flat/recommended"].rules,
       // Convención de la Skill: los POMs exponen aserciones como expect*()/has*(); ScenarioFlow.run y CollectionFlow.collectCash aseveran por dentro.

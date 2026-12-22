@@ -16,9 +16,14 @@
  * Antes de ejecutar tests con UI muestra qué plus-web hay en BASE_URL (rama, commit, si está al día con su remoto) y deja esa versión en el
  * reporte de la corrida; detalle y verificación a mano: `npm run front:check`.
  *
+ * Con --task, también corre los flujos de la tarea (tasks/<ID>/specs/): `npm run task -- flow <ID> <nombre>` los crea.
+ * La salida es resumida (reporter conciso); cada corrida queda en logs/ejecuciones.jsonl: `npm run logs`.
+ *
  * Qué tags existen: `npm run suite:find` · qué tests tienen un tag: `npm run suite:find -- <tag>`.
  */
 import { spawnSync } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
 import { paths } from "../utils/config/env";
 import { generateTaskReport, initTask } from "./task";
 import { rel } from "./results-reader";
@@ -53,15 +58,18 @@ const include = tags.filter((t) => !t.startsWith("!")).map((t) => `(?=.*${hasAny
 const exclude = tags.filter((t) => t.startsWith("!")).map((t) => hasAny(t.slice(1))).join("|");
 
 const playwrightArgs = ["playwright", "test"];
+// Flujos propios de la tarea (tasks/<ID>/specs/*.spec.ts, ver `npm run task -- flow`): se suman a la suite con el proyecto «tarea»
+const taskSpecsDir = task ? path.join(paths.taskDir(task), "specs") : "";
+const hasTaskSpecs = !!task && fs.existsSync(taskSpecsDir) && fs.readdirSync(taskSpecsDir).some((f) => f.endsWith(".spec.ts"));
 // UI y API (como `npm test` y `suite:find`): los tags eligen los tests, no el proyecto
-if (!options.some((o) => o.startsWith("--project"))) playwrightArgs.push("--project=chromium", "--project=api");
+if (!options.some((o) => o.startsWith("--project"))) playwrightArgs.push("--project=chromium", "--project=api", ...(hasTaskSpecs ? ["--project=tarea"] : []));
 if (include) playwrightArgs.push("--grep", include);
 if (exclude) playwrightArgs.push("--grep-invert", exclude);
 // --list no debe pisar test-results/results.json con el reporte de la configuración
 if (options.includes("--list") && !options.some((o) => o.startsWith("--reporter"))) playwrightArgs.push("--reporter=list");
 playwrightArgs.push(...options);
 
-console.log(`npx ${playwrightArgs.map((a) => (/[\s()|?*$]/.test(a) ? `"${a}"` : a)).join(" ")}\n`);
+console.log(`Tags: ${tags.map((t) => (t.startsWith("!") ? `!@${t.slice(1)}` : `@${t}`)).join(" ")}${task ? ` · tarea ${task}` : ""}${hasTaskSpecs ? " (con sus flujos propios)" : ""}`);
 
 // Con tarea: crea tasks/<ID>/ si falta, pasa TASK al runner (evidencia y metadata de la corrida) y al terminar genera el reporte.
 async function main(): Promise<void> {
@@ -74,7 +82,8 @@ async function main(): Promise<void> {
     const info = await readFront();
     front = frontVersion(info);
     console.log(`plus-web (${info.url}): ${describeFront(info)}`);
-    for (const note of info.notes) console.log(`  aviso: ${note}`);
+    // Solo los avisos que cambian la versión que se prueba; «sin commit», «remoto con commits» y «atrasado» ya salen en la línea de arriba
+    for (const note of info.notes.filter((n) => !/sin commit|aún no conoce|atrasado respecto/.test(n))) console.log(`  aviso: ${note}`);
     if (expectedFront && !matchesExpectation(info, expectedFront)) {
       console.error(`\nSe pidió plus-web en «${expectedFront}» y está en ${info.branch ? `«${info.branch}@${info.commit}»` : "una versión sin determinar"}: no se ejecuta nada. Cámbialo (lo hace el usuario) o quita --front.`);
       process.exit(1);
@@ -95,7 +104,7 @@ async function main(): Promise<void> {
   const result = spawnSync("npx", playwrightArgs, {
     cwd: paths.root,
     stdio: "inherit",
-    env: { ...process.env, ...(task ? { TASK: task, TASK_COMMAND: `npm run tags -- ${rawArgs.join(" ")}` } : {}), ...(front ? { FRONT_VERSION: front } : {}) },
+    env: { ...process.env, RUN_COMMAND: `npm run tags -- ${rawArgs.join(" ")}`, ...(task ? { TASK: task, TASK_COMMAND: `npm run tags -- ${rawArgs.join(" ")}` } : {}), ...(front ? { FRONT_VERSION: front } : {}) },
   });
   if (execute) {
     try {

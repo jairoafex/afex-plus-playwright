@@ -64,6 +64,8 @@ export const paths = {
   tasks: path.resolve(root, "tasks"),
   /** Carpeta de una tarea: task.md, execution.md, findings.md, evidence/ y report/. */
   taskDir: (id: string): string => path.resolve(root, "tasks", id),
+  /** Registro de ejecuciones (logs/ejecuciones.jsonl, ignorado por git; `npm run logs` lo lee). */
+  logs: path.resolve(root, "logs"),
   /** Dónde escribe la evidencia esta corrida: tasks/<TASK>/evidence si hay TASK; si no, evidence/. */
   runEvidence: task ? path.resolve(root, "tasks", task, "evidence") : path.resolve(root, "evidence"),
 };

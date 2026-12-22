@@ -22,6 +22,7 @@
     "tests/**/*.ts",
     "utils/**/*.ts",
     "scripts/**/*.ts",
+    "tasks/*/specs/**/*.ts",
     "playwright.config.ts"
   ],
   "exclude": [

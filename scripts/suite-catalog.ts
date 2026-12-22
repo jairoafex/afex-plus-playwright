@@ -9,6 +9,7 @@
  *   npm run suite:find -- --flujos              mapa de flujos: destino · agente · envío · recaudación (tests y casos de cada uno)
  *   npm run suite:find -- --flujos --check      lo mismo, y sale con código 1 si algún test de giro no tiene exactamente un tag por dimensión
  *   npm run suite:find -- --flujos --json       el mapa en JSON
+ *   npm run suite:find -- --menu                qué se puede ejecutar hoy, una línea por destino (para explicárselo a un usuario)
  */
 import { execFileSync } from "child_process";
 import type { JSONReport, JSONReportSuite } from "@playwright/test/reporter";
@@ -86,6 +87,38 @@ function kindOf(e: Entry): "giro" | "cotizador" | undefined {
 
 const dimensionTags = (e: Entry, dim: FlowDimension): string[] => [...new Set(e.tags)].filter((t) => (FLOW_DIMENSIONS[dim] as readonly string[]).includes(t));
 
+const ENVIO_LABEL: Record<string, string> = { efectivo: "efectivo", deposito: "depósito", wallet: "wallet" };
+const REC_LABEL: Record<string, string> = { "rec-efectivo": "efectivo", "rec-tbk-credito": "TBK crédito", "rec-tbk-debito": "TBK débito", "rec-getnet": "GetNet", "rec-transferencia": "transferencia" };
+
+/** Menú para explicar qué se puede ejecutar: una línea por destino con sus agentes, formas de envío y recaudación. */
+function menu(entries: Entry[]): void {
+  const byDestino = new Map<string, { agents: Set<string>; envio: Set<string>; rec: Set<string>; tests: number }>();
+  const quote = new Map<string, number>();
+  for (const e of entries) {
+    const kind = kindOf(e);
+    if (!kind) continue;
+    const dim = (d: FlowDimension): string | undefined => dimensionTags(e, d)[0];
+    const destino = dim("destino");
+    if (!destino) continue;
+    if (kind === "cotizador") {
+      quote.set(destino, (quote.get(destino) ?? 0) + 1);
+      continue;
+    }
+    const row = byDestino.get(destino) ?? { agents: new Set(), envio: new Set(), rec: new Set(), tests: 0 };
+    for (const [set, value] of [[row.agents, dim("agente")], [row.envio, dim("envio")], [row.rec, dim("recaudacion")]] as const) if (value) set.add(value);
+    row.tests++;
+    byDestino.set(destino, row);
+  }
+  const europe = [...byDestino].filter(([, r]) => r.agents.size === 1 && r.agents.has("terrapay"));
+  console.log(`Giros reales (cada test crea un giro en staging; pedir confirmación), por destino: agentes · envío · recaudación · tests`);
+  for (const [destino, r] of [...byDestino].sort().filter(([d]) => !europe.some(([e]) => e === d))) {
+    console.log(`${destino}: ${[...r.agents].join(", ")} · ${[...r.envio].map((x) => ENVIO_LABEL[x] ?? x).join(", ")} · ${[...r.rec].map((x) => REC_LABEL[x] ?? x).join(", ")} · ${r.tests}`);
+  }
+  if (europe.length) console.log(`Europa (solo Terrapay, depósito, efectivo): ${europe.map(([d]) => d).sort().join(", ")} · ${europe.reduce((n, [, r]) => n + r.tests, 0)} tests`);
+  console.log(`\nSolo cotizan (sin giros): ${[...quote].sort().map(([d, n]) => `${d}(${n})`).join(" ") || "—"}`);
+  console.log("Cobertura completa (incluye lo manual y lo sin mapear): .context/app-context.md, «Cobertura de flujos»");
+}
+
 function flowMap(entries: Entry[], options: { check: boolean; json: boolean }): void {
   const rows = new Map<string, { dims: Record<FlowDimension, string>; tests: number; cases: string[] }>();
   const quoteByDestino = new Map<string, number>();
@@ -139,6 +172,7 @@ function main(): void {
   const terms = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--limit").map(fold);
 
   const entries = listTests();
+  if (args.includes("--menu")) return menu(entries);
   if (args.includes("--flujos")) return flowMap(entries, { check: args.includes("--check"), json });
   if (terms.length === 0) return summary(entries);
 

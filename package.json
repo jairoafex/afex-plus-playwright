@@ -29,6 +29,7 @@
     "explore": "EXPLORE=1 playwright test --project=explore --reporter=line",
     "suite:find": "ts-node --transpile-only scripts/suite-catalog.ts",
     "results:summary": "ts-node --transpile-only scripts/results-summary.ts",
+    "logs": "ts-node --transpile-only scripts/run-log.ts",
     "service:check": "ts-node --transpile-only scripts/service-check.ts",
     "front:check": "ts-node --transpile-only scripts/front-version.ts",
     "report:agr-13030": "TASK=AGR-13030 ts-node --transpile-only scripts/evidence-report/index.ts",

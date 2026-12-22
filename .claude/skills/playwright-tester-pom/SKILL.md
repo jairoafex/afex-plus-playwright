@@ -14,6 +14,7 @@ tests/ui/page/      POMs (leer solo el que se toca: `grep -n "async " <archivo>`
 tests/ui/flows/     collection.flow (recaudación con reintento seguro) · scenario.flow (giro dirigido por datos)
 tests/ui/specs/     un spec por país (+ specs de regresión por ticket)
 tests/api/specs/    API · tests/explore/ herramienta de exploración (no es suite)
+tasks/<ID>/specs/   borradores de flujos de una tarea (local, fuera de git): `npm run task -- flow` los crea y `promote` los pasa a tests/
 tests/data/         datos: common.data.ts (CLIENT_NAME, GIRO_CODE_PATTERN), <país>.data.ts, <ticket>.data.ts
 tests/types/        tipos · utils/config/env.ts (env + rutas) · utils/constants/timeouts.ts · utils/helpers/
 ```
@@ -32,6 +33,7 @@ tests/types/        tipos · utils/config/env.ts (env + rutas) · utils/constant
 11. **Sin esperas arbitrarias** (`waitForTimeout`), sin `page.pause()`; cada `page.route()` con su `page.unroute()`.
 12. **POM**: locators `private readonly` en orden getByRole → getByTestId → getByLabel → getByText → css → xpath; métodos `async` con return type; aserciones `expect*()` con `expect()` real.
 13. Describes y tests en español: acción + agente + condición.
+14. **Estabilidad (un test inestable no entra a la suite):** (a) esperas por condición — `expect` web-first y auto-espera; nunca tiempos fijos ni timeouts subidos para ocultar un problema; (b) datos reproducibles y un giro nuevo por ejecución (monto y beneficiario únicos), sin depender de otro test ni de su orden; (c) locators por rol, testid o label; (d) resultado esperado **observable y específico** (código de giro, monto, estado), no «no falla»; (e) fallos conocidos del ambiente (`confirm` de ~29 s, `collect` 504, folios CAF) los absorbe el flujo con su reintento seguro o se clasifican como `infraestructura`, nunca con reintentos ciegos (`@giro` = `retries: 0`); (f) **2 corridas verdes consecutivas** registradas (`npm run logs -- --task <ID>`; 3 en un `@quote`, que es gratis) y el test fuera de `npm run logs -- --inestables`; un `@giro` se repite solo con confirmación, porque cada corrida es un giro real.
 
 ## Plantilla de spec
 ```ts

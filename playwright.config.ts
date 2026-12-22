@@ -13,9 +13,11 @@ process.env.SEED ||= `${process.env.EVIDENCE_RUN}-${Date.now().toString(36)}`; /
 const UI_SPECS = "ui/**/*.spec.ts";
 const chrome = { ...devices["Desktop Chrome"] };
 
-// Reporte principal: HTML nativo + results.json (lo leen results:summary, el reporte de tareas y Slack).
+// Salida: reporter conciso (una línea por test, resumen y registro en logs/ejecuciones.jsonl; `npm run logs`) +
+// HTML nativo + results.json (lo leen results:summary, el reporte de tareas y Slack).
 // Allure solo se genera con ALLURE=1: únicamente lo consume la notificación de Slack (npm run test:notify).
 const reporter: ReporterDescription[] = [
+  ["./scripts/reporters/concise.ts"],
   ["html", { open: "never" }],
   ["json", { outputFile: "test-results/results.json" }],
   ...(process.env.ALLURE ? [["allure-playwright", { outputFolder: "allure-results", cleanResultsFolder: true }] as ReporterDescription] : []),
@@ -26,7 +28,8 @@ const reporter: ReporterDescription[] = [
  * solo con autorización. `--workers=N` permite paralelizar de forma explícita.
  * Un reintento de un @giro crearía otro giro real: cada describe @giro fija `retries: 0`, así que `CI=1` no los reintenta.
  * `HEADLESS=1` ejecuta sin ventana sin activar el resto del modo CI (reintentos, trace, forbidOnly).
- * Proyectos: chromium (por defecto), firefox/webkit (opt-in), api, explore (solo con EXPLORE=1).
+ * Proyectos: chromium (por defecto), firefox/webkit (opt-in), api, explore (solo con EXPLORE=1) y tarea (solo con TASK=<ID>:
+ * los flujos de esa tarea en tasks/<ID>/specs/; `npm run task -- promote` los pasa a la suite).
  */
 export default defineConfig({
   testDir: "./tests",
@@ -62,6 +65,9 @@ export default defineConfig({
     { name: "api", testMatch: "api/**/*.spec.ts" },
     ...(process.env.EXPLORE
       ? [{ name: "explore", testMatch: "explore/**/*.spec.ts", use: chrome }]
+      : []),
+    ...(process.env.TASK
+      ? [{ name: "tarea", testDir: "./tasks", testMatch: `${process.env.TASK}/specs/**/*.spec.ts`, use: chrome }]
       : []),
   ],
 });

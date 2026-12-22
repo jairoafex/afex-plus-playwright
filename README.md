@@ -6,7 +6,7 @@ Suite E2E de AFEX Plus con `@playwright/test` como único runner (descubrimiento
 Lee **solo** esto, en este orden, y lo demás bajo demanda. Con eso puedes decidir qué ejecutar y ejecutarlo sin explorar el repo.
 | # | Qué | Para qué |
 |---|---|---|
-| 1 | **`CLAUDE.md`** (archivo maestro) | Qué ejecutar según lo que pidan, qué comandos crean giros reales y las reglas que no se negocian. Claude Code lo carga solo; en otra herramienta, léelo tú primero |
+| 1 | **`CLAUDE.md`** (archivo maestro) | Cómo abrir la conversación (qué flujos puedes hacer y qué pedir al usuario), qué ejecutar según lo que pidan, cómo armar un flujo nuevo, qué comandos crean giros reales y las reglas que no se negocian. Claude Code lo carga solo; en otra herramienta, léelo tú primero |
 | 2 | **Esta guía**: «Puesta en marcha (primera vez)» y «plus-web en `BASE_URL`» | Solo si hay que instalar o configurar, o para saber qué plus-web hay en el puerto 3000 |
 | 3 | **`.context/TAREAS.md`** | Qué tareas ya están automatizadas y cómo ejecutarlas. Se consulta **antes** de explorar o crear tests |
 | 4 | **`npm run suite:find -- <términos>`** (o `-- --flujos`) | Qué tests existen y qué flujos cubren. **No abras los specs** |
@@ -142,12 +142,14 @@ Más problemas de staging en `.context/troubleshooting.md`; flujos y servicios e
 | `npm run suite:find -- peru efectivo` | Busca tests por términos (sin términos: resumen de la suite) |
 | `npm run suite:find -- --flujos` | Mapa de flujos: destino · agente · envío · recaudación, con sus tests y casos. `--check` exige un tag por dimensión (lo corre `npm run check`) · `--json` |
 | `npm run front:check` | Qué plus-web responde en `BASE_URL`: rama, commit, cambios sin commit y si está al día con su remoto. `-- --expect <rama>` lo exige · `-- --serves <archivo>:<texto>` comprueba por HTTP qué código entrega · `-- --offline` (ver «plus-web en BASE_URL») |
-| `npm run results:summary` | Fallidos de la última corrida con tipo, giro y rutas de evidencia |
+| `npm run results:summary` | Fallidos de la última corrida: una línea cada uno (causa, giro, evidencia); `-- --detalle` trae el error completo |
+| `npm run logs` | Registro de ejecuciones (`logs/ejecuciones.jsonl`, local): una línea por corrida; `-- --last` · `-- <id>` detalle · `--failures` · `--giros` · `--inestables` · `--task <ID>` |
+| `npm run suite:find -- --menu` | Qué se puede ejecutar hoy, una línea por destino (agentes, envío, recaudación, tests) |
 | `npm run service:check -- --task <ID>` | Revisa en el servicio de remesas (solo lectura) los giros de la evidencia de la tarea: estado, `collectedACW` y campos que difieren de lo que vio el front; agrega la revisión al historial de cada `service-detail.json`. Opciones: `--run <corrida>` · `--giro <código>` · `--limit N` · `--no-write`. Código de salida 1 si hay diferencias (ver «Revisión en el servicio») |
 | `npm run report:html` / `npm run report:agr-13030` | Reporte nativo / reporte consolidado de montos del ticket AGR-13030 (se genera en `tasks/AGR-13030/evidence/report.html`; el script ya fija `TASK=AGR-13030`). El reporte vigente queda en `tasks/AGR-13030/reportes/` |
 | `npm run report:vouchers` | Análisis de los vouchers contables (V6) con los CSV de BD de `tasks/AGR-13030/evidence/manual/bd/` (`giros.csv`, `voucher.csv`) y la evidencia de la app: se genera en `tasks/AGR-13030/evidence/vouchers-analisis.html`; el vigente queda en `tasks/AGR-13030/reportes/`. Suma los giros hechos a mano con Connect (`manual/giros-connect.json` + los `*-connect.csv`) y deja su resultado para `report:agr-13030` |
 | `npm run explore -- --grep "EC-GY"` | Vuelca el formulario de un destino nuevo (`form-discovery`, no crea giros). `flow-discovery` (p. ej. `--grep "CP025"`) avanza hasta la recaudación y **sí crea PRE-GIROS reales** en staging |
-| `npm run task -- init <ID>` · `npm run tags -- <tags> --task <ID>` · `npm run task -- report <ID>` | Carpeta local de la tarea, ejecución asociada a ella y su reporte (ver «Tareas») |
+| `npm run task -- init <ID>` · `npm run tags -- <tags> --task <ID>` · `npm run task -- report <ID>` · `npm run task -- flow <ID> <nombre>` · `npm run task -- promote <ID> <nombre>` | Carpeta local de la tarea, ejecución asociada a ella y su reporte (ver «Tareas») |
 | `npm run report:f7` | Informe de F7 (vouchers de giros con promocode) de las dos rondas: cada giro verificado contra las reglas de F7 con los CSV de BD de `tasks/AGR-13030-F7*/evidence/manual/bd/`; se genera en `tasks/AGR-13030-F7-R2/evidence/informe-f7.html`, y `vouchers-f7.html` con las líneas de cada voucher de ACW y de Giros |
 | `npm run report:serve` | Sirve `allure-report/` en el puerto 4040 |
 | `npm run test:notify` · `npm run test:full` · `npm run notify` | Corre chromium con `ALLURE=1` y notifica a Slack aunque haya fallos · lo mismo con todos los proyectos · solo genera Allure y notifica lo último |
@@ -208,6 +210,10 @@ Cada tarea (AGR-13030…) tiene una carpeta local **ignorada por git**: `task.md
 | Ejecutar la tarea | `npm run tags -- peru bcp --task AGR-13030` (o `TASK=AGR-13030 npx playwright test …`). La evidencia queda en `tasks/AGR-13030/evidence/`; al terminar deja `report/index.html` (+ `results-<corrida>.json`) y una fila en `execution.md` |
 | Rehacer el reporte | `npm run task -- report AGR-13030` (última corrida de la tarea) · `--results tasks/AGR-13030/report/results-<corrida>.json` (una archivada) |
 | Podar su evidencia | `npm run clean -- --evidence --task AGR-13030 --dry-run` (mismas protecciones de giros reales) |
+| Crear un flujo propio de la tarea | `npm run task -- flow AGR-13030 mi-flujo --tipo giro` (o `quote`, que solo cotiza): borrador en `tasks/AGR-13030/specs/` con `TODO` por completar; se ejecuta con `npm run tags -- mi-flujo --task AGR-13030` |
+| Pasarlo a la suite | `npm run task -- promote AGR-13030 mi-flujo` verifica sin mover nada; con `--apply` lo mueve a `tests/` (solo con confirmación del usuario) |
+
+**Un flujo propio nace como borrador local y solo entra a la suite si el usuario lo confirma.** `promote` exige: ningún `TODO`, nombres libres en `tests/`, **2 corridas verdes consecutivas de cada test** en el registro de ejecuciones (`--min-pasadas N`) y, al aplicar, `npm run check` limpio (tipos, ESLint y las 4 dimensiones de tags); si el check falla, deja todo como estaba. Los criterios para que un test no sea inestable están en `.claude/skills/playwright-tester-pom/SKILL.md`, regla 14.
 
 El reporte muestra tarea, fecha, ambiente, flujos, PASS/FAIL/SKIP, tiempos, esperado (anotación `esperado` de los escenarios), obtenido, error y las capturas del paso donde falló. **Atención:** `tasks/` no está en git y `tasks/<ID>/evidence/` es el único registro de los giros reales de esa tarea: no se borra a mano, y `clean` solo la toca con `--task <ID>`. Las corridas sin `--task` escriben en `evidence/`, como antes. Los tests y POMs no se copian a la tarea: solo se ejecutan desde `tests/`.
 
